@@ -34,7 +34,8 @@ The presentation follows five questions in main():
     4. How does the vehicle pass the obstacles?
     5. Do the solutions satisfy the requested constraints?
 
-# ASSUMED = not given in the paper.  # RECONSTRUCTED = read off its figures.
+# REFERENCE = given in the paper.  # CHANGED = different objective weights.
+# RECONSTRUCTED = geometry approximated from the paper's figures.
 """
 
 import argparse
@@ -59,10 +60,10 @@ warnings.filterwarnings("ignore", message="Argument sub")   # harmless MOSEK not
 dt, N = 0.2, 20          # 20 steps of 0.2 s = 4 s
 nx, nu = 4, 2            # state [p_x, p_y, v_x, v_y], control [a_x, a_y]
 
-mu_0 = np.array([-10.0, 0.1, 0.0, 0.0])           # start  x_0 ~ N(mu_0, Sigma_0)   ASSUMED
-Sigma_0 = np.diag([0.05, 0.05, 0.001, 0.001])     # ASSUMED
-mu_N = np.zeros(nx)                                # goal   x_N ~ N(mu_N, Sigma_N)   ASSUMED
-Sigma_N = np.diag([0.01, 0.01, 0.001, 0.001])     # ASSUMED
+mu_0 = np.array([-10.0, 0.1, 0.0, 0.0])           # start  x_0 ~ N(mu_0, Sigma_0)   REFERENCE
+Sigma_0 = np.diag([0.05, 0.05, 0.001, 0.001])     # REFERENCE
+mu_N = np.zeros(nx)                                # goal   x_N ~ N(mu_N, Sigma_N)   REFERENCE
+Sigma_N = np.diag([0.01, 0.01, 0.001, 0.001])     # REFERENCE
 V_MAX, K_MAX = 100.0, 10.0                         # bounds on V and K, from the paper
 
 # =============================================================================
@@ -498,8 +499,9 @@ def fig_regions(geom):
 
 
 def fig_sweep(data=None):
-    """Cost of going through the upper vs. the lower slit, against upper-slit width.
-    Uses the saved sweep (results/width_sweep.json) unless data from sweep() is given."""
+    """Legacy single-panel sweep plot. For the report-style two-panel figure,
+    use: python -m scripts.sweep_figure
+    Uses the saved sweep unless fresh optimization results are supplied."""
     if data is None:
         data = json.loads((RESULTS / "width_sweep.json").read_text())
     upper = [r for r in data["upper"] if r["feasible"]]
@@ -514,18 +516,24 @@ def fig_sweep(data=None):
                     xytext=(0, 7), ha="center", fontsize=8, color=BLUE)
     ax.axhline(data["lower"]["J"], color=ACCENT, ls="--", label="forced through lower slit")
     if infeasible:
-        ax.axvspan(0.14, max(infeasible) + 0.0125, color="0.85", label="upper slit infeasible")
+        # Mark only tested widths with no solution; do not imply an infeasible interval.
+        ax.scatter(infeasible, [data["lower"]["J"]] * len(infeasible),
+                   marker="x", color="0.4", label="no upper solution returned")
     ax.set_yscale("log")
     ax.set_xlabel("upper slit width")
     ax.set_ylabel("optimal cost J (log scale)")
-    ax.set_title("numbers: time steps spent in the upper slit")
+    ax.set_title("Numbers: transitions assigned to region R3")
     ax.legend(fontsize=8, loc="center right")
     ax.grid(alpha=0.3)
     return fig
 
 
 def sweep(widths=(0.5, 0.45, 0.4, 0.35, 0.3, 0.275, 0.25, 0.225, 0.2, 0.175, 0.15)):
-    """Force each route for a range of upper-slit widths (MOSEK). Returns the data for fig_sweep."""
+    """Optimize the lower route once and the forced upper route at each width.
+
+    Requires licensed MOSEK. Records peak speed and R3 transition counts
+    needed to regenerate the report plot from fresh sweep results.
+    """
     lower = algorithm1(double_slit(0.5), forbid=(2,))      # forbid R3; same for every width
     rows = []
     for w in widths:
@@ -533,7 +541,8 @@ def sweep(widths=(0.5, 0.45, 0.4, 0.35, 0.3, 0.275, 0.25, 0.225, 0.2, 0.175, 0.1
         row = dict(width=w, feasible=upper is not None)
         if upper is not None:
             row.update(J=upper["J"], J_mean=upper["J_mean"], J_cov=upper["J_cov"],
-                       pairs_in_slit=int(upper["route"][2].sum()))
+                       pairs_in_slit=int(upper["route"][2].sum()),
+                       peak_vx=float(np.max(upper["mus"][:, 2])))
         rows.append(row)
         print(f"   width {w}: upper J = {row.get('J', 'infeasible')}")
     return dict(lower=dict(J=lower["J"], J_mean=lower["J_mean"], J_cov=lower["J_cov"]),
@@ -572,7 +581,7 @@ def main():
     print("   State: [px, py, vx, vy]; control: [ax, ay]; Gaussian process noise.")
     print(f"   Start mean: {mu_0}; goal mean: {mu_N}")
     print(f"   Target variance bounds: {np.diag(Sigma_N)}")
-    print("   Distributions and energy weights are assumed; geometry is reconstructed.")
+    print("   Boundary distributions follow the paper; energy weights are changed and geometry is reconstructed.")
 
     # 2. BASELINE: planned controls move the mean but cannot change the spread.
     print("\n2. Without feedback: the mean reaches the goal, but uncertainty stays large")
