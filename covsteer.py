@@ -1,41 +1,19 @@
-"""
-Covariance steering for stochastic vehicle path planning.
+"""Covariance steering for stochastic vehicle path planning.
 
-Reproduction of K. Okamoto and P. Tsiotras, "Optimal Stochastic Vehicle Path
-Planning Using Covariance Steering", IEEE RA-L 4(3), 2019.
+Reproduces the method of K. Okamoto and P. Tsiotras,
+"Optimal Stochastic Vehicle Path Planning Using Covariance Steering"
+(IEEE Robotics and Automation Letters, 2019).
 
-Blocks, in the order the method is built up:
-     1. Problem data
-     2. Vehicle model                          Eq. 1
-     3. Lifted dynamics                        Eq. 7
-     4. Policy: mean and covariance            Theorem 1, Eqs. 12-16
-     5. Open loop (K = 0)                      Sec. I
-     6. Optimal covariance steering            Eqs. 17-19
-     7. Chance constraints                     Eq. 20
-     8. Obstacles: region selection            Eqs. 22-25
-     9. Algorithm 1: mixed-integer solve
-    10. Monte Carlo verification
-    11. Plots
-    12. main(): run everything
+Run with licensed MOSEK and Clarabel:
+    python covsteer.py
 
-Run:
-    python covsteer.py                 # five-stage walkthrough, with static plots
-    python covsteer.py --saved-routes  # optimize controls for saved region schedules
-    python covsteer.py --samples 10000 # shorter Monte Carlo check for rehearsal
-    python covsteer.py --sweep         # also redo the slit-width sweep (MOSEK)
+Other modes:
+    python covsteer.py --sweep
+    python covsteer.py --saved-routes
+    python covsteer.py --samples 10000
 
-Algorithm 1 needs MOSEK (license at ~/mosek/mosek.lic). Without it, the route
-MOSEK chose is read from results/routes.json and the rest, which is convex once
-the route is fixed, is solved with Clarabel.
-The presentation follows five questions in main():
-    1. What is the task?
-    2. What happens without feedback?
-    3. How does feedback control the spread?
-    4. How does the vehicle pass the obstacles?
-    5. Do the solutions satisfy the requested constraints?
-
-# REFERENCE = given in the paper.  # CHANGED = different objective weights.
-# RECONSTRUCTED = geometry approximated from the paper's figures.
+The Gaussian boundary conditions follow the reference paper; the obstacle
+geometry and control-energy objective follow the settings documented in README.
 """
 
 import argparse
@@ -320,11 +298,6 @@ def algorithm1(geom, feedback=True, forbid=(), tol=1e-4, max_iter=20):
                 return sol
         cuts.append(np.linalg.svd(G.value)[0][:, 0])   # most violated direction
     raise RuntimeError("Algorithm 1: no optimality certificate after max_iter iterations")
-
-
-def route_str(route):
-    """Box chosen at each step, e.g. '11111111333344444444' = R1 x 8, R3 x 4, R4 x 8."""
-    return "".join(str(r + 1) for r in route.argmax(axis=0))
 
 
 def route_from_str(text):
