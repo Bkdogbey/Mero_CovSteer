@@ -485,7 +485,10 @@ def sweep(widths=(0.5, 0.45, 0.4, 0.35, 0.3, 0.275, 0.25, 0.225, 0.2, 0.175, 0.1
                        pairs_in_slit=int(upper["route"][2].sum()),
                        peak_vx=float(np.max(upper["mus"][:, 2])))
         rows.append(row)
-        print(f"   width {w}: upper J = {row.get('J', 'infeasible')}")
+        if upper is None:
+            print(f"   width {w}: no feasible upper-route solution returned")
+        else:
+            print(f"   width {w}: upper J = {upper['J']:.6f}")
     return dict(lower=dict(J=lower["J"], J_mean=lower["J_mean"], J_cov=lower["J_cov"]),
                 upper=rows)
 
