@@ -1,40 +1,19 @@
-"""
-Covariance steering for stochastic vehicle path planning.
+"""Covariance steering for stochastic vehicle path planning.
 
-Reproduction of K. Okamoto and P. Tsiotras, "Optimal Stochastic Vehicle Path
-Planning Using Covariance Steering", IEEE RA-L 4(3), 2019.
+Reproduces the method of K. Okamoto and P. Tsiotras,
+"Optimal Stochastic Vehicle Path Planning Using Covariance Steering"
+(IEEE Robotics and Automation Letters, 2019).
 
-Blocks, in the order the method is built up:
-     1. Problem data
-     2. Vehicle model                          Eq. 1
-     3. Lifted dynamics                        Eq. 7
-     4. Policy: mean and covariance            Theorem 1, Eqs. 12-16
-     5. Open loop (K = 0)                      Sec. I
-     6. Optimal covariance steering            Eqs. 17-19
-     7. Chance constraints                     Eq. 20
-     8. Obstacles: region selection            Eqs. 22-25
-     9. Algorithm 1: mixed-integer solve
-    10. Monte Carlo verification
-    11. Plots
-    12. main(): run everything
+Run with licensed MOSEK and Clarabel:
+    python covsteer.py
 
-Run:
-    python covsteer.py                 # five-stage walkthrough, with static plots
-    python covsteer.py --saved-routes  # optimize controls for saved region schedules
-    python covsteer.py --samples 10000 # shorter Monte Carlo check for rehearsal
-    python covsteer.py --sweep         # also redo the slit-width sweep (MOSEK)
+Other modes:
+    python covsteer.py --sweep
+    python covsteer.py --saved-routes
+    python covsteer.py --samples 10000
 
-Algorithm 1 needs MOSEK (license at ~/mosek/mosek.lic). Without it, the route
-MOSEK chose is read from results/routes.json and the rest, which is convex once
-the route is fixed, is solved with Clarabel.
-The presentation follows five questions in main():
-    1. What is the task?
-    2. What happens without feedback?
-    3. How does feedback control the spread?
-    4. How does the vehicle pass the obstacles?
-    5. Do the solutions satisfy the requested constraints?
-
-# ASSUMED = not given in the paper.  # RECONSTRUCTED = read off its figures.
+The Gaussian boundary conditions follow the reference paper; the obstacle
+geometry and control-energy objective follow the settings documented in README.
 """
 
 import argparse
@@ -59,10 +38,10 @@ warnings.filterwarnings("ignore", message="Argument sub")   # harmless MOSEK not
 dt, N = 0.2, 20          # 20 steps of 0.2 s = 4 s
 nx, nu = 4, 2            # state [p_x, p_y, v_x, v_y], control [a_x, a_y]
 
-mu_0 = np.array([-10.0, 0.1, 0.0, 0.0])           # start  x_0 ~ N(mu_0, Sigma_0)   ASSUMED
-Sigma_0 = np.diag([0.05, 0.05, 0.001, 0.001])     # ASSUMED
-mu_N = np.zeros(nx)                                # goal   x_N ~ N(mu_N, Sigma_N)   ASSUMED
-Sigma_N = np.diag([0.01, 0.01, 0.001, 0.001])     # ASSUMED
+mu_0 = np.array([-10.0, 0.1, 0.0, 0.0])           # start  x_0 ~ N(mu_0, Sigma_0)   REFERENCE
+Sigma_0 = np.diag([0.05, 0.05, 0.001, 0.001])     # REFERENCE
+mu_N = np.zeros(nx)                                # goal   x_N ~ N(mu_N, Sigma_N)   REFERENCE
+Sigma_N = np.diag([0.01, 0.01, 0.001, 0.001])     # REFERENCE
 V_MAX, K_MAX = 100.0, 10.0                         # bounds on V and K, from the paper
 
 # =============================================================================
@@ -321,11 +300,6 @@ def algorithm1(geom, feedback=True, forbid=(), tol=1e-4, max_iter=20):
     raise RuntimeError("Algorithm 1: no optimality certificate after max_iter iterations")
 
 
-def route_str(route):
-    """Box chosen at each step, e.g. '11111111333344444444' = R1 x 8, R3 x 4, R4 x 8."""
-    return "".join(str(r + 1) for r in route.argmax(axis=0))
-
-
 def route_from_str(text):
     route = np.zeros((4, N), int)
     for k, c in enumerate(text):
@@ -484,48 +458,23 @@ def fig_panels(panels, geom=None, width=11.5):
     return fig
 
 
-def fig_regions(geom):
-    """The four boxes that cover the free space (paper Fig. 3)."""
-    fig, axes = plt.subplots(2, 2, figsize=(9, 7), layout="constrained", facecolor=PAPER)
-    for r, (ax, box) in enumerate(zip(axes.flat, geom["regions"])):
-        x0, x1, y0, y1 = box
-        ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, facecolor=BLUE, alpha=0.14, lw=0))
-        ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, fill=False, edgecolor=BLUE,
-                               lw=1.5, ls="--"))
-        draw(ax, geom=geom)
-        ax.set_title(f"R{r + 1}")
-    return fig
-
-
 def fig_sweep(data=None):
-    """Cost of going through the upper vs. the lower slit, against upper-slit width.
-    Uses the saved sweep (results/width_sweep.json) unless data from sweep() is given."""
+    """Plot costs, feedback effort, assigned R3 transitions, and peak mean speed.
+
+    Defaults to archived sweep results. Accepts fresh results from sweep().
+    """
     if data is None:
         data = json.loads((RESULTS / "width_sweep.json").read_text())
-    upper = [r for r in data["upper"] if r["feasible"]]
-    infeasible = [r["width"] for r in data["upper"] if not r["feasible"]]
-
-    fig, ax = plt.subplots(figsize=(6.5, 3.8), layout="constrained", facecolor=PAPER)
-    ax.set_facecolor(PAPER)
-    ax.plot([r["width"] for r in upper], [r["J"] for r in upper], "o-", color=BLUE,
-            label="forced through upper slit")
-    for r in upper:
-        ax.annotate(r["pairs_in_slit"], (r["width"], r["J"]), textcoords="offset points",
-                    xytext=(0, 7), ha="center", fontsize=8, color=BLUE)
-    ax.axhline(data["lower"]["J"], color=ACCENT, ls="--", label="forced through lower slit")
-    if infeasible:
-        ax.axvspan(0.14, max(infeasible) + 0.0125, color="0.85", label="upper slit infeasible")
-    ax.set_yscale("log")
-    ax.set_xlabel("upper slit width")
-    ax.set_ylabel("optimal cost J (log scale)")
-    ax.set_title("numbers: time steps spent in the upper slit")
-    ax.legend(fontsize=8, loc="center right")
-    ax.grid(alpha=0.3)
-    return fig
+    from scripts.sweep_figure import make_figure
+    return make_figure(data)
 
 
 def sweep(widths=(0.5, 0.45, 0.4, 0.35, 0.3, 0.275, 0.25, 0.225, 0.2, 0.175, 0.15)):
-    """Force each route for a range of upper-slit widths (MOSEK). Returns the data for fig_sweep."""
+    """Optimize the lower route once and the forced upper route at each width.
+
+    Requires licensed MOSEK. Records peak speed and R3 transition counts
+    needed to regenerate the report plot from fresh sweep results.
+    """
     lower = algorithm1(double_slit(0.5), forbid=(2,))      # forbid R3; same for every width
     rows = []
     for w in widths:
@@ -533,9 +482,13 @@ def sweep(widths=(0.5, 0.45, 0.4, 0.35, 0.3, 0.275, 0.25, 0.225, 0.2, 0.175, 0.1
         row = dict(width=w, feasible=upper is not None)
         if upper is not None:
             row.update(J=upper["J"], J_mean=upper["J_mean"], J_cov=upper["J_cov"],
-                       pairs_in_slit=int(upper["route"][2].sum()))
+                       pairs_in_slit=int(upper["route"][2].sum()),
+                       peak_vx=float(np.max(upper["mus"][:, 2])))
         rows.append(row)
-        print(f"   width {w}: upper J = {row.get('J', 'infeasible')}")
+        if upper is None:
+            print(f"   width {w}: no feasible upper-route solution returned")
+        else:
+            print(f"   width {w}: upper J = {upper['J']:.6f}")
     return dict(lower=dict(J=lower["J"], J_mean=lower["J_mean"], J_cov=lower["J_cov"]),
                 upper=rows)
 
@@ -543,98 +496,62 @@ def sweep(widths=(0.5, 0.45, 0.4, 0.35, 0.3, 0.275, 0.25, 0.225, 0.2, 0.175, 0.1
 # =============================================================================
 # 12. RUN THE PIPELINE
 # =============================================================================
-def show():
-    """Display the figures made so far and keep going."""
-    plt.show(block=False)
-    plt.pause(0.5)
-
-
 def main():
-    parser = argparse.ArgumentParser(description="Five-stage covariance-steering walkthrough")
+    parser = argparse.ArgumentParser(description="Covariance-steering path planning")
     parser.add_argument("--saved-routes", action="store_true",
-                        help="optimize controls for saved region schedules using Clarabel")
+                        help="use archived region assignments and optimize controls with Clarabel")
     parser.add_argument("--samples", type=int, default=200_000,
-                        help="Monte Carlo runs per solution (default: 200000)")
-    parser.add_argument("--sweep", action="store_true", help="also redo the width sweep (MOSEK)")
+                        help="Monte Carlo trajectories per solution (default: 200000)")
+    parser.add_argument("--sweep", action="store_true",
+                        help="recompute the eleven-width experiment (requires licensed MOSEK)")
     args = parser.parse_args()
     if args.samples < 2:
         parser.error("--samples must be at least 2")
-    saved_routes = args.saved_routes or not has_mosek()
-    if args.sweep and (args.saved_routes or not has_mosek()):
-        parser.error("--sweep needs licensed MOSEK and cannot be combined with --saved-routes")
-    print("Obstacle solve mode:", "SAVED REGION SCHEDULES; controls optimized with Clarabel"
-          if saved_routes else "ROUTE AND CONTROLS OPTIMIZED with MOSEK + Clarabel")
-    if saved_routes:
-        print("The slit and crossing times come from routes.json; V and K are solved fresh.")
+    mosek_available = has_mosek()
+    if args.sweep and (args.saved_routes or not mosek_available):
+        parser.error("--sweep requires licensed MOSEK and cannot use --saved-routes")
 
-    # 1. TASK: where must the vehicle go, and how certain must its arrival be?
-    print("\n1. Task: reach the goal in 4 seconds while controlling uncertainty")
-    print("   State: [px, py, vx, vy]; control: [ax, ay]; Gaussian process noise.")
-    print(f"   Start mean: {mu_0}; goal mean: {mu_N}")
-    print(f"   Target variance bounds: {np.diag(Sigma_N)}")
-    print("   Distributions and energy weights are assumed; geometry is reconstructed.")
+    saved_routes = args.saved_routes or not mosek_available
+    method = "saved region assignments + Clarabel" if saved_routes else "MOSEK + Clarabel"
+    print(f"Solver: {method}")
+    print("Risk allowance: 0.001 per selected region face at sampled times.")
 
-    # 2. BASELINE: planned controls move the mean but cannot change the spread.
-    print("\n2. Without feedback: the mean reaches the goal, but uncertainty stays large")
+    # Obstacle-free comparison.
     ol = open_loop()
-    print(f"   Open-loop J = {ol['J']:.2f}; final x-position variance = "
-          f"{ol['Sigmas'][-1][0, 0]:.5f} (target <= {Sigma_N[0, 0]})")
-
-    # 3. FEEDBACK: V moves the mean; K changes the covariance through S.
-    print("\n3. Add feedback: optimize u_k = v_k + K_k y_k")
-    print("   y is the noise-only auxiliary state. S maps randomness to state deviations.")
-    print("   Minimize expected energy ||V||^2 + ||KL||_F^2, with covariance S S^T.")
     cl = solve_convex(feedback=True)
     if cl is None:
-        raise RuntimeError("The obstacle-free covariance-steering problem could not be solved.")
-    print(f"   Feedback J = {cl['J']:.2f}; final x-position variance = "
-          f"{cl['Sigmas'][-1][0, 0]:.5f}")
-    fig_panels([("open loop (K = 0)", ol), ("optimal covariance steering", cl)])
-    show()
+        raise RuntimeError("The obstacle-free covariance-steering solve failed.")
+    print(f"\nObstacle-free: mean-only J={ol['J']:.2f}; covariance steering J={cl['J']:.2f}")
+    fig_panels([("Mean-only steering", ol), ("Covariance steering", cl)])
 
-    # 4. OBSTACLES: the selected region constrains both ends of each interval.
-    print("\n4. Add obstacles: select regions and keep a Gaussian margin from each face")
-    print("   Region sequence: left -> (lower slit or upper slit) -> right.")
-    print(f"   Face condition: a^T mean + {PHI_INV:.2f} * std(a^T x) <= b.")
-    print(f"   Risk {eps} applies per face per sampled state, not to the whole trip.")
-    fig_regions(double_slit(0.5))
-    show()
-    sols = {}
+    # Main paper experiments; the two methods use different terminal
+    # covariance constraints (not imposed for mean-only steering).
+    solutions = {}
+    print("\nDouble-slit results")
+    print("Width  Policy       Route   J         Terminal covariance")
     for width in (0.5, 0.2):
-        print(f"\n   Upper slit width {width}:")
+        geom = double_slit(width)
         panels = []
-        for feedback, name in [(False, "mean steering"), (True, "covariance steering")]:
-            print(f"   Solving {name} ...", flush=True)
-            sol = plan(double_slit(width), feedback, saved_routes=saved_routes)
-            sols[width, feedback] = sol
-            print(f"   {sol['slit']} slit, J = {sol['J']:.2f} ({sol['time']:.1f} s); {sol['mode']}")
-            panels.append((f"{name}: {sol['slit']} slit, J = {sol['J']:.1f}", sol))
-        fig_panels(panels, double_slit(width))
-        show()
+        for feedback, policy_name in ((False, "mean-only"), (True, "covariance")):
+            sol = plan(geom, feedback=feedback, saved_routes=saved_routes)
+            solutions[(width, feedback)] = sol
+            excess = np.linalg.eigvalsh(sol["Sigmas"][-1] - Sigma_N).max()
+            terminal = ("satisfied" if excess <= 1e-6 else "violated") if feedback else "not imposed"
+            print(f"{width:<6.2f} {policy_name:<12} {sol['slit']:<6} {sol['J']:<9.2f} {terminal}")
+            panels.append((f"{policy_name}: {sol['slit']}, J={sol['J']:.1f}", sol))
+        fig_panels(panels, geom)
 
-    # 5. EVIDENCE: first the main result, then the detailed numerical checks.
-    print("\n5. Results: route, control energy, and terminal covariance bound\n")
-    print("| slit width | planner | route | energy J | terminal covariance bound |")
-    print("|---|---|---|---:|---|")
-    for (width, feedback), sol in sols.items():
-        excess = np.linalg.eigvalsh(sol["Sigmas"][-1] - Sigma_N).max()
-        status = "met" if excess <= 1e-6 else "exceeds bound"
-        if not feedback:
-            status += " (not imposed)"
-        name = "covariance" if feedback else "mean"
-        print(f"| {width} | {name} | {sol['slit']} | {sol['J']:.2f} | {status} |")
-    print("Covariance checks use eigenvalue tolerance 1e-6; mean steering omits this bound.")
-
-    print(f"\nDetailed verification: {args.samples:,} Monte Carlo runs per solution\n")
-    print("Zero observed collisions does not prove zero risk. Between-step checks use extra samples.")
+    # Analytical constraint checks and Monte Carlo estimates.
+    print(f"\nMonte Carlo verification ({args.samples:,} trajectories per case)")
     columns = {}
-    for (width, feedback), sol in sols.items():
-        name = f"slit {width}, {'covariance' if feedback else 'mean'}"
-        columns[name] = verify(sol, double_slit(width), n=args.samples)
+    for (width, feedback), sol in solutions.items():
+        label = f"w={width}, {'covariance' if feedback else 'mean-only'}"
+        columns[label] = verify(sol, double_slit(width), n=args.samples)
     print(table(columns))
+    print("Facewise chance constraints do not guarantee whole-trajectory safety.")
 
     if args.sweep:
-        print("\nExtra analysis: optimize the routes across a range of slit widths")
+        print("\nRecomputing the forced-route width sweep...")
         fig_sweep(sweep())
     plt.show()
 

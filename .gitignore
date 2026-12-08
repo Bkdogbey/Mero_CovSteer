@@ -3,7 +3,11 @@ __pycache__/
 *.py[cod]
 .ipynb_checkpoints/
 
-# Paper PDF (copyrighted, not redistributed)
+# Generated report plots (saved source data remains tracked)
+results/sweep_report.png
+results/sweep_report.pdf
+
+# Paper PDF (not committed)
 *.pdf
 
 # Editors / OS
