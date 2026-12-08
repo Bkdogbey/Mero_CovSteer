@@ -499,33 +499,14 @@ def fig_regions(geom):
 
 
 def fig_sweep(data=None):
-    """Legacy single-panel sweep plot. For the report-style two-panel figure,
-    use: python -m scripts.sweep_figure
-    Uses the saved sweep unless fresh optimization results are supplied."""
+    """Plot costs, feedback effort, assigned R3 transitions, and peak mean speed.
+
+    Defaults to archived sweep results. Accepts fresh results from sweep().
+    """
     if data is None:
         data = json.loads((RESULTS / "width_sweep.json").read_text())
-    upper = [r for r in data["upper"] if r["feasible"]]
-    infeasible = [r["width"] for r in data["upper"] if not r["feasible"]]
-
-    fig, ax = plt.subplots(figsize=(6.5, 3.8), layout="constrained", facecolor=PAPER)
-    ax.set_facecolor(PAPER)
-    ax.plot([r["width"] for r in upper], [r["J"] for r in upper], "o-", color=BLUE,
-            label="forced through upper slit")
-    for r in upper:
-        ax.annotate(r["pairs_in_slit"], (r["width"], r["J"]), textcoords="offset points",
-                    xytext=(0, 7), ha="center", fontsize=8, color=BLUE)
-    ax.axhline(data["lower"]["J"], color=ACCENT, ls="--", label="forced through lower slit")
-    if infeasible:
-        # Mark only tested widths with no solution; do not imply an infeasible interval.
-        ax.scatter(infeasible, [data["lower"]["J"]] * len(infeasible),
-                   marker="x", color="0.4", label="no upper solution returned")
-    ax.set_yscale("log")
-    ax.set_xlabel("upper slit width")
-    ax.set_ylabel("optimal cost J (log scale)")
-    ax.set_title("Numbers: transitions assigned to region R3")
-    ax.legend(fontsize=8, loc="center right")
-    ax.grid(alpha=0.3)
-    return fig
+    from scripts.sweep_figure import make_figure
+    return make_figure(data)
 
 
 def sweep(widths=(0.5, 0.45, 0.4, 0.35, 0.3, 0.275, 0.25, 0.225, 0.2, 0.175, 0.15)):
