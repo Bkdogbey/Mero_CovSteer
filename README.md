@@ -1,96 +1,98 @@
-# Covariance Steering for Stochastic Vehicle Path Planning: A Reproduction
+# Covariance Steering for Stochastic Vehicle Path Planning
 
-A Python reproduction of
+A Python reproduction of K. Okamoto and P. Tsiotras, **“Optimal Stochastic Vehicle Path Planning Using Covariance Steering,”** *IEEE Robotics and Automation Letters*, 4(3), 2276–2281 (2019). [Original paper](https://doi.org/10.1109/LRA.2019.2901546).
 
-> K. Okamoto and P. Tsiotras, "Optimal Stochastic Vehicle Path Planning Using Covariance Steering," *IEEE Robotics and Automation Letters*, 4(3):2276–2281, 2019. [doi:10.1109/LRA.2019.2901546](https://doi.org/10.1109/LRA.2019.2901546)
+The planner optimizes the vehicle's **mean motion** and **state uncertainty** using an auxiliary-state linear feedback policy. Individual convex-region faces carry Gaussian chance constraints at the planning steps. Mixed-integer region assignments choose a route through obstacles.
 
-The method plans a vehicle's **mean path and its uncertainty** together. A feedback policy shrinks the state covariance where it matters, and chance constraints keep each obstacle face violated with probability at most ε. Obstacles are handled with mixed-integer region selection. The result: a planner that can take narrow passages a mean-only planner must avoid.
+This project is a **qualitative reproduction**, not an exact duplication of the paper's numerical costs. The Gaussian boundary conditions and dynamics follow the reference; the geometry is reconstructed from its figures, and this implementation uses a different objective: expected control energy, (J=J_{\mathrm{mean}}+J_{\mathrm{fb}}).
 
-## Results
+## Key results
 
-| Experiment | Planner | Route | Cost J |
-|---|---|---|---|
-| Upper slit 0.5 wide (paper Fig. 2) | mean steering (K = 0) | lower slit (detour) | 201.7 |
-| | covariance steering | **upper slit** | **116.4** |
-| Upper slit 0.2 wide (paper Fig. 4) | covariance steering | lower slit | 139.1 |
+| Upper opening width | Policy | Chosen route | Expected control cost |
+| --- | --- | --- | ---: |
+| 0.50 | Mean-only steering, (K=0) | Lower passage | 201.68 |
+| 0.50 | Covariance steering | Upper passage | 116.42 |
+| 0.20 | Covariance steering | Lower passage | 139.08 |
 
-- Both qualitative results of the paper are reproduced. The covariance-steering solutions are certified optimal (relative gap ≤ 1e-5).
-- A slit-width sweep (extra analysis) shows that the route switches between widths 0.25 and 0.225. The switch is driven by the *mean* cost of crossing the wall in fewer time steps.
-- 200,000-run Monte Carlo checks:
-  - per-face violation rates are about ε = 0.001;
-  - terminal covariance targets are met exactly;
-  - covariance steering has zero collisions at the sampled time steps.
+At width 0.50, covariance steering reduces expected control cost by **42.3%** relative to the mean-only baseline. The baseline omits the terminal covariance constraint because it is infeasible without feedback; the two methods therefore do **not** impose identical terminal covariance requirements.
 
-  `python covsteer.py` prints the full table.
+The independent eleven-width study uses saved data in [`results/width_sweep.json`](results/width_sweep.json). The upper-route cost grows from 118.77 at width 0.250 to 199.74 at width 0.225, passing the fixed lower-route cost of 139.08. This increase is primarily due to **mean-control effort** rather than feedback effort. The route changes between these two tested widths; the exact switching point was not determined. At 0.150 no feasible upper-route solution was returned, which does not establish a general infeasibility threshold.
 
-## Repository layout
+Monte Carlo validation uses 200,000 trajectories per case (seed 8). It checks selected-face violation frequencies, collisions at planning steps, and extra points between steps. **Risk (epsilon=0.001) applies per selected face at sampled times**; this is not a guarantee of a 0.1% whole-trip collision probability. Zero observed collisions in a sample likewise does not establish zero true risk.
 
-| Path | Contents |
-|---|---|
-| [`covsteer.py`](covsteer.py) | The whole method as one pipeline (blocks 1–12), commented with the paper's equation numbers |
-| [`notebooks/covsteer_pipeline.ipynb`](notebooks/covsteer_pipeline.ipynb) | Presentation notebook: runs the blocks of `covsteer.py` one by one, each with what it does |
-| [`covsteer_demo.py`](covsteer_demo.py) | Classroom animation with captions: mean vs covariance steering through the double slit |
-| [`covsteer_demo_simple.py`](covsteer_demo_simple.py) | Standalone simplified implementation: fixed region schedules, fresh convex solves, and static plots |
-| `results/` | Inputs the code reads: routes chosen by Algorithm 1 (`routes.json`) and the slit-width sweep (`width_sweep.json`) |
+## Files
+
+| Path | Purpose |
+| --- | --- |
+| [`covsteer.py`](covsteer.py) | Main implementation: lifted dynamics, feedback optimization, region selection, Monte Carlo verification, and visualization |
+| [`results/routes.json`](results/routes.json) | Saved mixed-integer region schedules for the main experiments |
+| [`results/width_sweep.json`](results/width_sweep.json) | Archived eleven-width optimization results, including costs, R3 assignment counts, and peak horizontal speeds |
+| [`scripts/sweep_figure.py`](scripts/sweep_figure.py) | Reproduces the final report's **two-panel** width-sweep figure from saved JSON |
+| [`notebooks/covsteer_pipeline.ipynb`](notebooks/covsteer_pipeline.ipynb) | Step-by-step teaching notebook (includes duplicated explanatory code) |
+| [`covsteer_demo.py`](covsteer_demo.py) | Classroom animation with simplified, fixed slit-crossing schedule |
+| [`covsteer_demo_simple.py`](covsteer_demo_simple.py) | Smaller standalone example with saved route schedules |
+| [`environment.yml`](environment.yml) | Conda environment specification |
+
+**Source of truth:** `covsteer.py` implements the full solver pipeline; `results/width_sweep.json` holds the archived values reported in the paper. The notebook and demos are teaching aids and should not be used to infer additional optimization guarantees.
 
 ## Setup
 
 ```bash
 conda env create -f environment.yml
 conda activate covsteer
-python -m ipykernel install --user --name covsteer --display-name "Python (covsteer)"
 ```
 
-Algorithm 1 (the mixed-integer step) needs [MOSEK](https://www.mosek.com/products/academic-licenses/), which offers free academic licenses. Put the license at `~/mosek/mosek.lic` (Windows: `C:\Users\<you>\mosek\mosek.lic`).
-Without a license everything still runs: the route MOSEK chose is read from `results/routes.json`, and the rest of the problem, which is convex once the route is fixed, is solved with the open-source Clarabel solver. The costs come out the same.
+A [MOSEK academic license](https://www.mosek.com/products/academic-licenses/) is needed to **re-optimize the mixed-integer region assignments**. By default, if a valid MOSEK license is not available, the main script uses the archived region schedules in `results/routes.json` and re-solves the continuous convex problem with **Clarabel**. The saved schedules are not themselves new global-optimality certificates.
 
-## Usage
+## Run the experiments
 
 ```bash
-python covsteer.py            # five-stage walkthrough, static figures, and verification
-python covsteer.py --saved-routes  # use saved region schedules; optimize controls with Clarabel
-python covsteer.py --samples 10000 # shorter Monte Carlo check for rehearsal
-python covsteer.py --sweep    # also re-run the slit-width sweep (licensed MOSEK)
-python covsteer_demo.py       # animation with captions
-python covsteer_demo_simple.py  # standalone simplified implementation with static plots
+# Main experiments, figures, and Monte Carlo verification (200,000 runs/case)
+python covsteer.py --saved-routes
+
+# Faster check with fewer simulation samples
+python covsteer.py --saved-routes --samples 10000
+
+# Recompute mixed-integer route assignments, with licensed MOSEK
+python covsteer.py
+
+# Recompute the full upper-passage width sweep, with licensed MOSEK
+python covsteer.py --sweep
+
+# Regenerate the report's two-panel sweep plot without MOSEK
+python -m scripts.sweep_figure
+python -m scripts.sweep_figure --output results/sweep_report.pdf
+
+# Optional demonstrations
+python covsteer_demo_simple.py
+python covsteer_demo.py
 ```
 
-The walkthrough follows five stages: task, open-loop uncertainty, feedback,
-obstacle planning, and verification. It prints a compact table of route, energy,
-and terminal covariance results before the detailed Monte Carlo checks.
-The width sweep runs only with `--sweep`.
+To make figures on a headless machine, use a Matplotlib backend such as `MPLBACKEND=Agg`; the main pipeline is interactive and opens figure windows.
 
-The obstacle solve mode is printed at startup and for each solution. With MOSEK,
-the code optimizes the region schedule and controls. With `--saved-routes`, or
-when MOSEK is unavailable, it reuses the saved slit and crossing times and solves
-the mean controls and feedback gains fresh. The obstacle-free example uses Clarabel.
+### How the optimizer works
 
-The terminal covariance is an upper bound, imposed only for covariance steering.
-Risk is specified per face at each sampled state. The between-step collision check
-uses additional time samples and does not provide a continuous-time safety certificate.
+For any fixed region schedule, the remaining optimization in the feedforward controls (V) and gains (K) is convex. The terminal covariance condition is a spectral-norm (semidefinite-representable) constraint, which cannot be passed directly to the mixed-integer SOCP solver. The implementation:
 
-| Block in `covsteer.py` | What it does | Paper |
-|---|---|---|
-| 1–3 | problem data, vehicle model, lifted dynamics | Eq. 1, 7 |
-| 4 | policy: mean set by V, covariance set by K | Thm. 1, Eq. 12–16 |
-| 5 | open loop (K = 0): covariance only grows | Sec. I |
-| 6 | optimal covariance steering (closed loop) | Eq. 17–19 |
-| 7 | chance constraints | Eq. 20 |
-| 8 | obstacles: region selection | Eq. 22–25 |
-| 9 | Algorithm 1: mixed-integer solve, certified optimal | Figs. 2–4 |
-| 10 | Monte Carlo verification | — |
-| 11–12 | plots; `main()` runs the pipeline | — |
+1. Replaces the spectral-norm condition with finitely many directional cone constraints to obtain a mixed-integer **relaxation** and its lower bound.
+2. Fixes the route selected by MOSEK, then solves the **exact continuous** spectral-norm problem with Clarabel to obtain a feasible upper bound.
+3. Adds additional directions when necessary and checks the relative gap, using a tolerance of `1e-4` and up to 20 iterations.
 
-Notebook: open `notebooks/covsteer_pipeline.ipynb` with the **Python (covsteer)** kernel and run all cells.
+A near-global solution claim requires valid solver bounds and a sufficiently small reported gap; a Clarabel solve of a saved route alone does not prove global optimality.
 
-## Implementation notes
+### Details needed to interpret the width sweep
 
-- **Mixed-integer SDP workaround.** MOSEK cannot solve mixed-integer semidefinite programs, and the terminal covariance constraint (Eq. 19) is semidefinite. We enforce it with second-order-cone cutting planes. A lower/upper-bound certificate proves optimality:
-  - the relaxed problem gives a lower bound;
-  - fixing the chosen route and solving the exact convex SDP gives an upper bound.
+The lower route excludes `R3` and is optimized once; each upper-route experiment excludes `R2`. The saved field `pairs_in_slit` counts **transitions assigned to region R3**, not the exact continuous time physically spent inside the opening. The plotted `peak_vx` is the maximum horizontal velocity of the **planned mean** trajectory. The report plot uses `J_cov` as the feedback component (J_{\mathrm{fb}}). Fresh sweeps now save both metrics so the same plot can be reproduced.
 
-  The paper used YALMIP, which runs its own branch and bound for this case.
-- **Assumed** (the paper does not report them): initial and target distributions μ₀, Σ₀, Σ_N, and cost weights Q = 0, R = I.
-- **Reconstructed**: the obstacle and sub-region geometry was read off the paper's Figs. 2, 3, 4 and 6 by eye.
+### Numerical assumptions and limitations
 
+- State: ([p_x,p_y,v_x,v_y]^\top); control: ([a_x,a_y]^\top); time step 0.2 s and horizon 20.
+- Initial distribution: (mu_0=(-10,0.1,0,0)^\top), (Sigma_0=\mathrm{diag}(0.05,0.05,0.001,0.001)).
+- Terminal mean: (mu_N=0); terminal covariance **upper bound**: (Sigma_N=\mathrm{diag}(0.01,0.01,0.001,0.001)).
+- Facewise chance allowance: (epsilon=10^{-3}); reconstructed obstacle/region geometry; mean-only baseline omits the terminal covariance constraint.
+- Our cost weights: (Q_k=0), (R_k=I_2). The reference paper uses different, separate mean and covariance weights; absolute numerical objectives cannot be compared directly.
+- Obstacles are checked at discrete planning states. Extra interpolated points in validation improve detection, but are not a continuous-time stochastic safety certificate.
 
+## Citation
+
+K. Okamoto and P. Tsiotras, “Optimal Stochastic Vehicle Path Planning Using Covariance Steering,” *IEEE Robotics and Automation Letters*, vol. 4, no. 3, pp. 2276–2281, 2019. DOI: [10.1109/LRA.2019.2901546](https://doi.org/10.1109/LRA.2019.2901546).
