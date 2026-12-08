@@ -9,7 +9,8 @@ A wall with two gaps (slits) is in the way:
     * the UPPER slit is short and direct, but NARROW (0.5 wide)
     * the LOWER slit is WIDE (1.6), but a detour
 
-Two planners, both required to stay collision-free with 99.9% probability:
+Two planners with per-face Gaussian chance constraints at sampled times.
+    The 0.001 facewise violation allowance is NOT a whole-trip safety guarantee:
 
     MEAN STEERING        plans only the average path. The uncertainty
                          is never controlled, so it keeps growing.
