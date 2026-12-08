@@ -4,13 +4,13 @@ A Python reproduction of K. Okamoto and P. Tsiotras, **“Optimal Stochastic Veh
 
 The planner optimizes the vehicle's **mean motion** and **state uncertainty** using an auxiliary-state linear feedback policy. Individual convex-region faces carry Gaussian chance constraints at the planning steps. Mixed-integer region assignments choose a route through obstacles.
 
-This project is a **qualitative reproduction**, not an exact duplication of the paper's numerical costs. The Gaussian boundary conditions and dynamics follow the reference; the geometry is reconstructed from its figures, and this implementation uses a different objective: expected control energy, (J=J_{\mathrm{mean}}+J_{\mathrm{fb}}).
+This project is a **qualitative reproduction**, not an exact duplication of the paper's numerical costs. The Gaussian boundary conditions and dynamics follow the reference; the geometry is reconstructed from its figures, and this implementation uses a different objective: expected control energy, $J=J_{\mathrm{mean}}+J_{\mathrm{fb}}$.
 
 ## Key results
 
 | Upper opening width | Policy | Chosen route | Expected control cost |
 | --- | --- | --- | ---: |
-| 0.50 | Mean-only steering, (K=0) | Lower passage | 201.68 |
+| 0.50 | Mean-only steering, $K=0$ | Lower passage | 201.68 |
 | 0.50 | Covariance steering | Upper passage | 116.42 |
 | 0.20 | Covariance steering | Lower passage | 139.08 |
 
@@ -18,7 +18,7 @@ At width 0.50, covariance steering reduces expected control cost by **42.3%** re
 
 The independent eleven-width study uses saved data in [`results/width_sweep.json`](results/width_sweep.json). The upper-route cost grows from 118.77 at width 0.250 to 199.74 at width 0.225, passing the fixed lower-route cost of 139.08. This increase is primarily due to **mean-control effort** rather than feedback effort. The route changes between these two tested widths; the exact switching point was not determined. At 0.150 no feasible upper-route solution was returned, which does not establish a general infeasibility threshold.
 
-Monte Carlo validation uses 200,000 trajectories per case (seed 8). It checks selected-face violation frequencies, collisions at planning steps, and extra points between steps. **Risk (epsilon=0.001) applies per selected face at sampled times**; this is not a guarantee of a 0.1% whole-trip collision probability. Zero observed collisions in a sample likewise does not establish zero true risk.
+Monte Carlo validation uses 200,000 trajectories per case (seed 8). It checks selected-face violation frequencies, collisions at planning steps, and extra points between steps. **Risk $\epsilon=0.001$ applies per selected face at sampled times**; this is not a guarantee of a 0.1% whole-trip collision probability. Zero observed collisions in a sample likewise does not establish zero true risk.
 
 ## Files
 
@@ -82,15 +82,15 @@ A near-global solution claim requires valid solver bounds and a sufficiently sma
 
 ### Details needed to interpret the width sweep
 
-The lower route excludes `R3` and is optimized once; each upper-route experiment excludes `R2`. The saved field `pairs_in_slit` counts **transitions assigned to region R3**, not the exact continuous time physically spent inside the opening. The plotted `peak_vx` is the maximum horizontal velocity of the **planned mean** trajectory. The report plot uses `J_cov` as the feedback component (J_{\mathrm{fb}}). Fresh sweeps now save both metrics so the same plot can be reproduced.
+The lower route excludes `R3` and is optimized once; each upper-route experiment excludes `R2`. The saved field `pairs_in_slit` counts **transitions assigned to region R3**, not the exact continuous time physically spent inside the opening. The plotted `peak_vx` is the maximum horizontal velocity of the **planned mean** trajectory. The report plot uses `J_cov` as the feedback component $J_{\mathrm{fb}}$. Fresh sweeps now save both metrics so the same plot can be reproduced.
 
 ### Numerical assumptions and limitations
 
-- State: ([p_x,p_y,v_x,v_y]^\top); control: ([a_x,a_y]^\top); time step 0.2 s and horizon 20.
-- Initial distribution: (mu_0=(-10,0.1,0,0)^\top), (Sigma_0=\mathrm{diag}(0.05,0.05,0.001,0.001)).
-- Terminal mean: (mu_N=0); terminal covariance **upper bound**: (Sigma_N=\mathrm{diag}(0.01,0.01,0.001,0.001)).
-- Facewise chance allowance: (epsilon=10^{-3}); reconstructed obstacle/region geometry; mean-only baseline omits the terminal covariance constraint.
-- Our cost weights: (Q_k=0), (R_k=I_2). The reference paper uses different, separate mean and covariance weights; absolute numerical objectives cannot be compared directly.
+- State: $[p_x,p_y,v_x,v_y]^\top$; control: $[a_x,a_y]^\top$; time step 0.2 s and horizon 20.
+- Initial distribution: $\mu_0=(-10,0.1,0,0)^\top$, $\Sigma_0=\mathrm{diag}(0.05,0.05,0.001,0.001)$.
+- Terminal mean: $\mu_N=0$; terminal covariance **upper bound**: $\Sigma_N=\mathrm{diag}(0.01,0.01,0.001,0.001)$.
+- Facewise chance allowance: $\epsilon=10^{-3}$; reconstructed obstacle/region geometry; mean-only baseline omits the terminal covariance constraint.
+- Our cost weights: $Q_k=0$, $R_k=I_2$. The reference paper uses different, separate mean and covariance weights; absolute numerical objectives cannot be compared directly.
 - Obstacles are checked at discrete planning states. Extra interpolated points in validation improve detection, but are not a continuous-time stochastic safety certificate.
 
 ## Citation
