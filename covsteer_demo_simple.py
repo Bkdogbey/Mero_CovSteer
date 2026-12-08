@@ -26,7 +26,7 @@ nx, nu = 4, 2
 eps = 0.001                         # risk per face at each sampled state
 z = norm.ppf(1 - eps)               # Gaussian safety multiplier, about 3.09
 
-# ASSUMED distributions and weights: Q = 0, R = I (control energy).
+# Gaussian boundary distributions follow the paper; our weights Q = 0, R = I differ.
 mu_0 = np.array([-10.0, 0.1, 0.0, 0.0])
 mu_N = np.zeros(nx)
 Sigma_0 = np.diag([0.05, 0.05, 0.001, 0.001])
